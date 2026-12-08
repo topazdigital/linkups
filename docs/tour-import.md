@@ -22,7 +22,6 @@ The catalogue lives in `artifacts/api-server/src/lib/tour-scraper.ts`
 | G Adventures Kenya | gadventures.com/destinations/africa/kenya-tours/ |
 | Travel Butlers Kenya | travelbutlers.com/kenya/ |
 | Gamewatchers Safaris | gametrackersafaris.com |
-| Africa Odyssey | africaodyssey.com/africa-safari |
 
 Only sites that answer our server with real HTML are listed. A few Kenyan
 operators (for example gametrackersafaris.com/safaris, kenyasafari.com and

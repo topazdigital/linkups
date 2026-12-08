@@ -1077,7 +1077,7 @@ function AdminWorkspace({ adminEmail }: { adminEmail: string }) {
           <div className="workspace-panel workspace-panel--cta">
             <div>
               <h3>Find Kenyan tours automatically</h3>
-              <p>Scans a built-in list of Kenyan operator catalogues — Intrepid, Exodus, Rhino Africa, G Adventures, Travel Butlers, Gamewatchers and Africa Odyssey — keeps the Kenyan trips, and imports new ones as drafts. Takes about 15 seconds.</p>
+              <p>Scans a built-in list of Kenyan operator pages — Intrepid Kenya, Exodus Kenya, Rhino Africa, G Adventures Kenya, Travel Butlers and Gamewatchers Safaris — keeps the trips that are actually Kenyan, and imports new ones as drafts. Takes about 15 seconds.</p>
             </div>
             <button className="admin-primary" type="button" data-testid="button-import-kenya" disabled={kenyaBusy} onClick={() => { void runKenyanImport() }}>{kenyaBusy ? 'Scanning Kenyan operators…' : 'Scan & import Kenyan tours'}</button>
           </div>

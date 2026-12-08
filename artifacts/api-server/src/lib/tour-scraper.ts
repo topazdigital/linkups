@@ -1168,27 +1168,64 @@ export const KENYAN_TOUR_SOURCES: TourSource[] = [
   },
   { name: "Travel Butlers Kenya", url: "https://www.travelbutlers.com/kenya/" },
   { name: "Gamewatchers Safaris", url: "https://gametrackersafaris.com/" },
-  {
-    name: "Africa Odyssey",
-    url: "https://www.africaodyssey.com/africa-safari",
-  },
 ];
 
 const KENYA_PLACES =
-  /\b(kenya|kenyan|maasai mara|masai mara|amboseli|tsavo|naivasha|nakuru|samburu|shaba|diani|watamu|mombasa|lamu|malindi|kilifi|laikipia|aberdare|aberdares|mount kenya|hell'?s gate|kisumu|nairobi|great migration|wildebeest)\b/i;
+  /\b(kenya|kenyan|maasai mara|masai mara|amboseli|tsavo|naivasha|nakuru|samburu|shaba|diani|watamu|mombasa|lamu|malindi|kilifi|laikipia|aberdare|mount kenya|hell'?s gate|kisumu|nairobi)\b/gi;
 
-/** Keeps the catalogue Kenyan: a trip that only crosses into Tanzania is skipped. */
+/** Destinations that sit in Kenya, used to accept a trip on its destination alone. */
+const KENYAN_DESTINATIONS = new Set([
+  "maasai mara",
+  "amboseli",
+  "tsavo east",
+  "tsavo west",
+  "lake nakuru",
+  "lake naivasha",
+  "samburu",
+  "shaba",
+  "buffalo springs",
+  "mount kenya",
+  "aberdare",
+  "diani",
+  "watamu",
+  "malindi",
+  "mombasa",
+  "lamu",
+  "kilifi",
+  "nairobi",
+]);
+
+function kenyanPlaceCount(text: string): number {
+  const matches = text.match(KENYA_PLACES) ?? [];
+  return new Set(matches.map((match) => match.toLowerCase())).size;
+}
+
+const KENYAN_TITLE =
+  /\b(kenya|kenyan|maasai mara|masai mara|amboseli|tsavo|naivasha|nakuru|samburu|shaba|diani|watamu|mombasa|lamu|malindi|kilifi|laikipia|aberdare|mount kenya|nairobi)\b/i;
+
+const OTHER_COUNTRIES =
+  /\b(tanzania|zanzibar|serengeti|ngorongoro|arusha|uganda|rwanda|south africa|cape town|kruger|botswana|zambia|zimbabwe|namibia|congo|madagascar|mauritius|malawi|mozambique|ethiopia|egypt|morocco|seychelles|victoria falls)\b/gi;
+
+/**
+ * Keeps the catalogue Kenyan. The trip name has to name Kenya or one of its
+ * parks, towns or beaches; a page that only mentions Kenya in passing is
+ * accepted solely when nothing else points at another country.
+ */
 export function isKenyanTour(tour: ScrapedTour): boolean {
-  const haystack = [
-    tour.title,
+  if (KENYAN_TITLE.test(tour.title)) return true;
+
+  const copy = [
     tour.description,
     tour.destinationName,
-    tour.accommodation,
     ...tour.highlights,
     ...tour.included,
     ...tour.itinerary.map((day) => `${day.title} ${day.details.join(" ")}`),
   ].join("\n");
-  return KENYA_PLACES.test(haystack);
+
+  const otherCountries = new Set(
+    (copy.match(OTHER_COUNTRIES) ?? []).map((match) => match.toLowerCase()),
+  );
+  return kenyanPlaceCount(copy) >= 2 && otherCountries.size === 0;
 }
 
 export interface SourceScanResult {

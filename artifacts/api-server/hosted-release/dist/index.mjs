@@ -50510,24 +50510,28 @@ var KENYAN_TOUR_SOURCES = [
     url: "https://www.gadventures.com/destinations/africa/kenya-tours/"
   },
   { name: "Travel Butlers Kenya", url: "https://www.travelbutlers.com/kenya/" },
-  { name: "Gamewatchers Safaris", url: "https://gametrackersafaris.com/" },
-  {
-    name: "Africa Odyssey",
-    url: "https://www.africaodyssey.com/africa-safari"
-  }
+  { name: "Gamewatchers Safaris", url: "https://gametrackersafaris.com/" }
 ];
-var KENYA_PLACES = /\b(kenya|kenyan|maasai mara|masai mara|amboseli|tsavo|naivasha|nakuru|samburu|shaba|diani|watamu|mombasa|lamu|malindi|kilifi|laikipia|aberdare|aberdares|mount kenya|hell'?s gate|kisumu|nairobi|great migration|wildebeest)\b/i;
+var KENYA_PLACES = /\b(kenya|kenyan|maasai mara|masai mara|amboseli|tsavo|naivasha|nakuru|samburu|shaba|diani|watamu|mombasa|lamu|malindi|kilifi|laikipia|aberdare|mount kenya|hell'?s gate|kisumu|nairobi)\b/gi;
+function kenyanPlaceCount(text) {
+  const matches = text.match(KENYA_PLACES) ?? [];
+  return new Set(matches.map((match) => match.toLowerCase())).size;
+}
+var KENYAN_TITLE = /\b(kenya|kenyan|maasai mara|masai mara|amboseli|tsavo|naivasha|nakuru|samburu|shaba|diani|watamu|mombasa|lamu|malindi|kilifi|laikipia|aberdare|mount kenya|nairobi)\b/i;
+var OTHER_COUNTRIES = /\b(tanzania|zanzibar|serengeti|ngorongoro|arusha|uganda|rwanda|south africa|cape town|kruger|botswana|zambia|zimbabwe|namibia|congo|madagascar|mauritius|malawi|mozambique|ethiopia|egypt|morocco|seychelles|victoria falls)\b/gi;
 function isKenyanTour(tour) {
-  const haystack = [
-    tour.title,
+  if (KENYAN_TITLE.test(tour.title)) return true;
+  const copy = [
     tour.description,
     tour.destinationName,
-    tour.accommodation,
     ...tour.highlights,
     ...tour.included,
     ...tour.itinerary.map((day) => `${day.title} ${day.details.join(" ")}`)
   ].join("\n");
-  return KENYA_PLACES.test(haystack);
+  const otherCountries = new Set(
+    (copy.match(OTHER_COUNTRIES) ?? []).map((match) => match.toLowerCase())
+  );
+  return kenyanPlaceCount(copy) >= 2 && otherCountries.size === 0;
 }
 var PER_SOURCE_LIMIT = 8;
 var MAX_TOTAL_TOURS = 120;
