@@ -22,6 +22,7 @@ import {
   type AdventureRow,
 } from "../lib/adventure";
 import { executeSql, selectRows, type SqlParameter } from "../lib/mysql";
+import { scrapeTours } from "../lib/tour-scraper";
 import { requireAdmin } from "../middleware/admin-auth";
 
 const router: IRouter = Router();
@@ -580,6 +581,58 @@ router.post(
       invalid,
       items,
     });
+  },
+);
+
+router.post(
+  "/admin/adventures/scrape",
+  requireAdmin,
+  async (req, res): Promise<void> => {
+    const body = (req.body ?? {}) as {
+      urls?: unknown;
+      category?: unknown;
+      photos?: unknown;
+      discover?: unknown;
+    };
+    const rawUrls = Array.isArray(body.urls)
+      ? body.urls
+      : typeof body.urls === "string"
+        ? body.urls.split(/[\s,]+/)
+        : [];
+    const urls = rawUrls
+      .filter((value): value is string => typeof value === "string")
+      .map((value) => value.trim())
+      .filter(Boolean);
+
+    if (urls.length === 0) {
+      res.status(400).json({
+        error: "Paste at least one tour page URL to scan.",
+      });
+      return;
+    }
+
+    try {
+      const result = await scrapeTours(urls, {
+        category:
+          typeof body.category === "string" && body.category.trim()
+            ? body.category.trim()
+            : undefined,
+        photos: body.photos !== false,
+        discover: body.discover !== false,
+      });
+      res.json({
+        total: result.tours.length,
+        tours: result.tours,
+        pages: result.pages,
+      });
+    } catch (error) {
+      res.status(400).json({
+        error:
+          error instanceof Error
+            ? error.message
+            : "Those pages could not be scanned.",
+      });
+    }
   },
 );
 

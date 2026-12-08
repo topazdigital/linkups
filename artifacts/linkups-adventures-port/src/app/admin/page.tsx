@@ -152,6 +152,26 @@ type ImportReport = {
   invalid: number
   items: ImportItemResult[]
 }
+type ScrapePage = {
+  url: string
+  ok: boolean
+  tours: number
+  error?: string
+  notes?: string[]
+}
+type ScrapeResponse = {
+  total: number
+  tours: unknown[]
+  pages: ScrapePage[]
+}
+type ScrapedPreview = {
+  title?: string
+  slug?: string
+  category?: string
+  durationDays?: number
+  durationNights?: number
+  sourceUrl?: string
+}
 
 const sections: { name: Section; icon: typeof LayoutDashboard }[] = [
   { name: 'Overview', icon: LayoutDashboard },
@@ -310,6 +330,10 @@ function AdminWorkspace({ adminEmail }: { adminEmail: string }) {
   const [importMode, setImportMode] = useState<ImportMode>('skip')
   const [importReport, setImportReport] = useState<ImportReport | null>(null)
   const [importing, setImporting] = useState(false)
+  const [scrapeUrls, setScrapeUrls] = useState('')
+  const [scrapeCategory, setScrapeCategory] = useState('')
+  const [scrapePages, setScrapePages] = useState<ScrapePage[]>([])
+  const [scraping, setScraping] = useState(false)
 
   const importPreview = useMemo(() => {
     const text = importText.trim()
@@ -819,6 +843,35 @@ function AdminWorkspace({ adminEmail }: { adminEmail: string }) {
       setFormError('That file could not be read. Choose a .json file and try again.')
     }
   }
+  async function runScrape() {
+    clearMessages()
+    setImportReport(null)
+    setScrapePages([])
+    const urls = scrapeUrls.split(/[\s,]+/).map((url) => url.trim()).filter(Boolean)
+    if (urls.length === 0) {
+      setFormError('Paste at least one tour page URL to scan.')
+      return
+    }
+    setScraping(true)
+    try {
+      const result = await customFetch<ScrapeResponse>('/api/admin/adventures/scrape', {
+        method: 'POST',
+        body: JSON.stringify({ urls, category: scrapeCategory || undefined }),
+      })
+      setScrapePages(result.pages)
+      setImportText(result.tours.length > 0 ? JSON.stringify(result.tours, null, 2) : '')
+      setNotice(
+        result.total > 0
+          ? `Scanned ${urls.length} page${urls.length === 1 ? '' : 's'} and found ${result.total} tour${result.total === 1 ? '' : 's'}. Review them below, then import.`
+          : 'No tours were found on those pages. Check the notes below and try a direct tour URL.',
+      )
+    } catch (reason) {
+      showError(reason)
+    } finally {
+      setScraping(false)
+    }
+  }
+
   async function runImport() {
     clearMessages()
     setImportReport(null)
@@ -859,6 +912,7 @@ function AdminWorkspace({ adminEmail }: { adminEmail: string }) {
   const newBookings = bookings.filter((item) => item.status === 'new').length
   const newEnquiries = enquiries.filter((item) => item.status === 'new').length
   const publishedAdventures = adventures.filter((item) => item.isPublished).length
+  const scrapeCategories = Array.from(new Set(adventures.map((item) => item.category).filter(Boolean))).sort()
 
   return <div className="admin-shell workspace-shell">
     <aside className={`admin-sidebar workspace-sidebar ${menuOpen ? 'open' : ''}`}>
@@ -975,31 +1029,60 @@ function AdminWorkspace({ adminEmail }: { adminEmail: string }) {
         </section>}
 
         {active === 'Import tours' && <section className="admin-section">
-          <div className="admin-toolbar"><div><h3>Import tours in bulk</h3><p>Scrape tours from another operator, paste them here, then edit and publish each one from the Adventure catalogue.</p></div></div>
+          <div className="admin-toolbar"><div><h3>Import tours from other operators</h3><p>Paste a tour page, or an operator's tours listing, and LinkUps fetches the details itself — then edit and publish each draft.</p></div></div>
           <div className="workspace-panel">
             <h3>How it works</h3>
-            <p>1. Run <code>node scripts/scrape-tours.mjs &lt;tour page URLs&gt;</code> to build <code>tours-import.json</code>.</p>
-            <p>2. Load or paste that JSON below. The scraper marks each tour as a draft, so nothing shows on the website until you publish it. Up to 300 tours (2 MB) per import.</p>
-            <p>3. Open Adventures, rewrite the copy, set your own prices and photos, then publish.</p>
+            <p>1. Paste one tour page URL, or a tours listing page — a listing is followed to every tour it links to.</p>
+            <p>2. Scan the pages. Title, category, duration, price, highlights, itinerary and photos are pulled out for you, and anything missing is flagged per page.</p>
+            <p>3. Import them as drafts, then open Adventures to rewrite the copy, set your own prices and photos, and publish.</p>
           </div>
           <div className="workspace-form">
-            <label className="workspace-field wide">Tours JSON
-              <textarea className="workspace-textarea" data-testid="input-import-json" rows={8} value={importText} onChange={(event) => { setImportText(event.target.value); setImportReport(null) }} placeholder={'[\n  {\n    "title": "3-Day Maasai Mara Safari",\n    "slug": "3-day-maasai-mara-safari",\n    "category": "Safari",\n    "durationDays": 3,\n    "durationNights": 2,\n    "price": 0,\n    "isPublished": false\n  }\n]'} />
+            <label className="workspace-field wide">Pages to scan
+              <textarea className="workspace-textarea" data-testid="input-import-urls" rows={4} value={scrapeUrls} onChange={(event) => { setScrapeUrls(event.target.value); setScrapePages([]) }} placeholder={'https://example.com/tours/3-day-maasai-mara-safari\nhttps://example.com/tours'} />
+              <small>One URL per line, up to 10 pages per scan.</small>
             </label>
-            <label className="workspace-field">Load a JSON file<input className="workspace-input" data-testid="input-import-file" type="file" accept=".json,application/json" onChange={(event) => { void loadImportFile(event.target.files?.[0] ?? null) }} /><small>Choose the tours-import.json file the scraper wrote.</small></label>
+            <label className="workspace-field">Category
+              <select className="workspace-input" data-testid="select-import-category" value={scrapeCategory} onChange={(event) => setScrapeCategory(event.target.value)}>
+                <option value="">Detect automatically</option>
+                {scrapeCategories.map((category) => <option key={category} value={category}>{category}</option>)}
+              </select>
+            </label>
             <label className="workspace-field">When a slug already exists<select className="workspace-input" data-testid="select-import-duplicates" value={importMode} onChange={(event) => setImportMode(event.target.value as ImportMode)}><option value="skip">Skip that tour</option><option value="update">Overwrite the existing tour</option></select></label>
             <div className="workspace-form-actions wide">
-              <button className="admin-primary" type="button" data-testid="button-import-tours" disabled={importing || importPreview.items.length === 0} onClick={() => { void runImport() }}>{importing ? 'Importing…' : `Import ${importPreview.items.length || ''} tour${importPreview.items.length === 1 ? '' : 's'}`}</button>
-              {importText && <button className="admin-secondary" type="button" data-testid="button-import-clear" onClick={() => { setImportText(''); setImportReport(null); clearMessages() }}>Clear</button>}
+              <button className="admin-primary" type="button" data-testid="button-scan-tours" disabled={scraping || !scrapeUrls.trim()} onClick={() => { void runScrape() }}>{scraping ? 'Scanning pages…' : 'Scan pages'}</button>
+              {(importText || scrapePages.length > 0) && <button className="admin-secondary" type="button" data-testid="button-import-clear" onClick={() => { setImportText(''); setImportReport(null); setScrapePages([]); clearMessages() }}>Clear</button>}
             </div>
-            {importPreview.error && <p className="error-box workspace-notice wide" role="alert" data-testid="error-import-json">{importPreview.error}</p>}
           </div>
+          {scrapePages.length > 0 && <div className="admin-table-card workspace-table-card">
+            <table className="admin-table workspace-table"><thead><tr><th>Page</th><th>Found</th><th>Notes</th></tr></thead><tbody>
+              {scrapePages.map((page, index) => <tr key={`${page.url}-${index}`} data-testid={`row-scrape-page-${index}`}><td><b>{page.url}</b></td><td>{page.ok ? `${page.tours} tour${page.tours === 1 ? '' : 's'}` : '—'}</td><td>{page.error || page.notes?.join(' ') || '—'}</td></tr>)}
+            </tbody></table>
+          </div>}
+          {importPreview.error && <p className="error-box workspace-notice" role="alert" data-testid="error-import-json">{importPreview.error}</p>}
+          {importPreview.items.length > 0 && <div className="admin-table-card workspace-table-card">
+            <table className="admin-table workspace-table"><thead><tr><th>Tour</th><th>Category</th><th>Length</th><th>Source</th></tr></thead><tbody>
+              {importPreview.items.map((item, index) => { const tour = item as ScrapedPreview; return <tr key={index} data-testid={`row-scraped-tour-${index}`}><td><b>{tour.title || 'Untitled tour'}</b><small>{tour.slug || 'No slug'}</small></td><td>{tour.category || '—'}</td><td>{tour.durationDays ? `${tour.durationDays} days · ${tour.durationNights ?? 0} nights` : '—'}</td><td><small>{tour.sourceUrl || 'Pasted JSON'}</small></td></tr> })}
+            </tbody></table>
+            <p className="empty-state" data-testid="text-scrape-summary">{importPreview.items.length} tour{importPreview.items.length === 1 ? '' : 's'} ready to import as drafts.</p>
+          </div>}
+          {importPreview.items.length > 0 && <div className="workspace-form-actions">
+            <button className="admin-primary" type="button" data-testid="button-import-tours" disabled={importing} onClick={() => { void runImport() }}>{importing ? 'Importing…' : `Import ${importPreview.items.length} tour${importPreview.items.length === 1 ? '' : 's'} as drafts`}</button>
+          </div>}
           {importReport && <div className="admin-table-card workspace-table-card">
             <table className="admin-table workspace-table"><thead><tr><th>Tour</th><th>Status</th><th>Notes</th></tr></thead><tbody>
               {importReport.items.map((item) => <tr key={item.index} data-testid={`row-import-tour-${item.index}`}><td><b>{item.title || item.slug || `Tour ${item.index + 1}`}</b><small>{item.slug || 'No slug'}{item.sourceUrl ? ` · ${item.sourceUrl}` : ''}</small></td><td><span className={`status ${item.status === 'created' || item.status === 'updated' ? 'confirmed' : item.status === 'skipped' ? 'new' : 'cancelled'}`}>{readable(item.status)}</span></td><td>{item.error || (item.warnings?.length ? item.warnings.join(' ') : '—')}</td></tr>)}
             </tbody></table>
             <p className="empty-state" data-testid="text-import-summary">{importReport.created} created · {importReport.updated} updated · {importReport.skipped} skipped · {importReport.invalid} need attention. Drafts are waiting in the Adventure catalogue.</p>
           </div>}
+          <details className="workspace-advanced">
+            <summary>Advanced: paste or load tours JSON</summary>
+            <div className="workspace-form">
+              <label className="workspace-field wide">Tours JSON
+                <textarea className="workspace-textarea" data-testid="input-import-json" rows={6} value={importText} onChange={(event) => { setImportText(event.target.value); setImportReport(null) }} placeholder={'[\n  {\n    "title": "3-Day Maasai Mara Safari",\n    "slug": "3-day-maasai-mara-safari",\n    "category": "Safari",\n    "durationDays": 3,\n    "durationNights": 2,\n    "price": 0,\n    "isPublished": false\n  }\n]'} />
+              </label>
+              <label className="workspace-field wide">Load a JSON file<input className="workspace-input" data-testid="input-import-file" type="file" accept=".json,application/json" onChange={(event) => { void loadImportFile(event.target.files?.[0] ?? null) }} /><small>Choose a tours JSON file.</small></label>
+            </div>
+          </details>
         </section>}
 
         {active === 'Events' && <section className="admin-section">

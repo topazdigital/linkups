@@ -578,6 +578,33 @@
   gap: 8px;
 }
 
+.workspace-advanced {
+  border: 1px solid var(--admin-line);
+  border-radius: var(--admin-radius);
+  background: var(--admin-surface);
+}
+
+.workspace-advanced > summary {
+  padding: 11px 14px;
+  color: var(--green);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.workspace-advanced > summary::marker {
+  color: var(--orange);
+}
+
+.workspace-advanced[open] > summary {
+  border-bottom: 1px solid var(--admin-line);
+}
+
+.workspace-advanced .workspace-form {
+  border: 0;
+  border-radius: 0 0 var(--admin-radius) var(--admin-radius);
+}
+
 /* ---------- Dialogs ---------- */
 
 .workspace-modal {
