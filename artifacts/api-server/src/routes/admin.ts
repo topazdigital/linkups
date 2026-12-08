@@ -22,7 +22,7 @@ import {
   type AdventureRow,
 } from "../lib/adventure";
 import { executeSql, selectRows, type SqlParameter } from "../lib/mysql";
-import { scrapeTours } from "../lib/tour-scraper";
+import { scrapeKenyanTourSources, scrapeTours } from "../lib/tour-scraper";
 import { requireAdmin } from "../middleware/admin-auth";
 
 const router: IRouter = Router();
@@ -366,6 +366,200 @@ function validationMessage(error: { issues: { path: PropertyKey[]; message: stri
     .join("; ");
 }
 
+interface ImportedItem {
+  index: number;
+  slug: string | null;
+  title: string | null;
+  sourceUrl: string | null;
+  status: "created" | "updated" | "skipped" | "invalid";
+  id?: number | string;
+  error?: string;
+  warnings?: string[];
+}
+
+interface ImportReport {
+  total: number;
+  created: number;
+  updated: number;
+  skipped: number;
+  invalid: number;
+  items: ImportedItem[];
+}
+
+/** Shared by the bulk import and the one-click Kenyan import. */
+async function importAdventureItems(
+  rawItems: unknown[],
+  onDuplicate: "skip" | "update",
+): Promise<ImportReport> {
+  const destinationRows = await selectRows<DestinationLookupRow>(
+    "SELECT id, name, slug FROM destinations",
+  );
+  const destinationById = new Map<number, string>();
+  const destinationByName = new Map<string, number>();
+  const destinationBySlug = new Map<string, number>();
+  for (const row of destinationRows) {
+    const id = Number(row.id);
+    destinationById.set(id, row.name);
+    destinationByName.set(row.name.trim().toLowerCase(), id);
+    destinationBySlug.set(row.slug.trim().toLowerCase(), id);
+  }
+
+  const slugRows = await selectRows<SlugRow>("SELECT slug FROM adventures");
+  const existingSlugs = new Set(slugRows.map((row) => row.slug));
+
+  const items: ImportedItem[] = [];
+  let created = 0;
+  let updated = 0;
+  let skipped = 0;
+  let invalid = 0;
+
+  for (const [index, rawItem] of rawItems.entries()) {
+    const raw =
+      rawItem && typeof rawItem === "object" && !Array.isArray(rawItem)
+        ? (rawItem as Record<string, unknown>)
+        : {};
+    const rawTitle = typeof raw.title === "string" ? raw.title.trim() : null;
+    const rawSlug = typeof raw.slug === "string" ? raw.slug.trim() : null;
+    const sourceUrl = typeof raw.sourceUrl === "string" ? raw.sourceUrl : null;
+
+    const parsed = CreateAdventureBody.safeParse(raw);
+    if (!parsed.success) {
+      invalid += 1;
+      items.push({
+        index,
+        slug: rawSlug,
+        title: rawTitle,
+        sourceUrl,
+        status: "invalid",
+        error: validationMessage(parsed.error),
+      });
+      continue;
+    }
+
+    const input = parsed.data as BulkAdventureInput;
+    const warnings: string[] = [];
+    let destinationId: number | null = input.destinationId ?? null;
+
+    if (destinationId !== null) {
+      if (!destinationById.has(destinationId)) {
+        warnings.push("That destination no longer exists; saved without one.");
+        destinationId = null;
+      }
+    } else {
+      const requestedName =
+        typeof raw.destinationName === "string" ? raw.destinationName.trim() : "";
+      const requestedSlug =
+        typeof raw.destinationSlug === "string"
+          ? raw.destinationSlug.trim().toLowerCase()
+          : "";
+      const matched =
+        (requestedName
+          ? destinationByName.get(requestedName.toLowerCase())
+          : undefined) ??
+        (requestedSlug ? destinationBySlug.get(requestedSlug) : undefined);
+      if (matched !== undefined) destinationId = matched;
+      else if (requestedName || requestedSlug) {
+        warnings.push(
+          `No destination matched “${requestedName || requestedSlug}”; saved without one.`,
+        );
+      }
+    }
+
+    const exists = existingSlugs.has(input.slug);
+    const values = adventureColumnValues(input, destinationId);
+
+    if (exists && onDuplicate === "skip") {
+      skipped += 1;
+      items.push({
+        index,
+        slug: input.slug,
+        title: input.title,
+        sourceUrl,
+        status: "skipped",
+        warnings: [
+          ...warnings,
+          "A tour with this slug already exists; skipped.",
+        ],
+      });
+      continue;
+    }
+
+    try {
+      if (exists) {
+        await executeSql(
+          `UPDATE adventures
+           SET destination_id = ?, slug = ?, title = ?, category = ?,
+               duration_days = ?, duration_nights = ?, price = ?, price_usd = ?,
+               pricing_note = ?, description = ?, tagline = ?, accommodation = ?,
+               highlights = ?, itinerary = ?, included = ?, excluded = ?,
+               optional_activities = ?, ideal_for = ?, hero_image_url = ?,
+               gallery_image_urls = ?, is_featured = ?, is_published = ?,
+               updated_at = CURRENT_TIMESTAMP
+           WHERE slug = ?`,
+          [...values, input.slug],
+        );
+        updated += 1;
+        items.push({
+          index,
+          slug: input.slug,
+          title: input.title,
+          sourceUrl,
+          status: "updated",
+          warnings,
+        });
+      } else {
+        if (input.isPublished) {
+          warnings.push(
+            "Imported as published, so it is already live on the website.",
+          );
+        }
+        const result = await executeSql(
+          `INSERT INTO adventures (${adventureColumnList})
+           VALUES (${values.map(() => "?").join(", ")})`,
+          values,
+        );
+        existingSlugs.add(input.slug);
+        created += 1;
+        items.push({
+          index,
+          slug: input.slug,
+          title: input.title,
+          sourceUrl,
+          status: "created",
+          id: result.insertId,
+          warnings,
+        });
+      }
+    } catch (error) {
+      invalid += 1;
+      const code =
+        typeof error === "object" && error !== null && "code" in error
+          ? String((error as { code: unknown }).code)
+          : "";
+      items.push({
+        index,
+        slug: input.slug,
+        title: input.title,
+        sourceUrl,
+        status: "invalid",
+        error:
+          code === "ER_DUP_ENTRY"
+            ? "Another tour already uses this slug."
+            : "The tour could not be saved.",
+      });
+    }
+  }
+
+  return {
+    total: rawItems.length,
+    created,
+    updated,
+    skipped,
+    invalid,
+    items,
+  };
+}
+
 router.post(
   "/admin/adventures/bulk",
   requireAdmin,
@@ -402,185 +596,44 @@ router.post(
     }
 
     const onDuplicate = envelope?.onDuplicate === "update" ? "update" : "skip";
+    res.status(201).json(await importAdventureItems(rawItems, onDuplicate));
+  },
+);
 
-    const destinationRows = await selectRows<DestinationLookupRow>(
-      "SELECT id, name, slug FROM destinations",
-    );
-    const destinationById = new Map<number, string>();
-    const destinationByName = new Map<string, number>();
-    const destinationBySlug = new Map<string, number>();
-    for (const row of destinationRows) {
-      const id = Number(row.id);
-      destinationById.set(id, row.name);
-      destinationByName.set(row.name.trim().toLowerCase(), id);
-      destinationBySlug.set(row.slug.trim().toLowerCase(), id);
+/**
+ * One click: scan the built-in Kenyan operator catalogue, keep the Kenyan
+ * tours, and import new ones as drafts.
+ */
+router.post(
+  "/admin/adventures/import-kenya",
+  requireAdmin,
+  async (req, res): Promise<void> => {
+    const body = (req.body ?? {}) as { category?: unknown; photos?: unknown };
+    try {
+      const scan = await scrapeKenyanTourSources({
+        category:
+          typeof body.category === "string" && body.category.trim()
+            ? body.category.trim()
+            : undefined,
+        photos: body.photos !== false,
+      });
+      const report =
+        scan.tours.length > 0
+          ? await importAdventureItems(scan.tours, "skip")
+          : null;
+      res.status(201).json({
+        found: scan.tours.length,
+        sources: scan.sources,
+        import: report,
+      });
+    } catch (error) {
+      res.status(400).json({
+        error:
+          error instanceof Error
+            ? error.message
+            : "The Kenyan operators could not be scanned.",
+      });
     }
-
-    const slugRows = await selectRows<SlugRow>("SELECT slug FROM adventures");
-    const existingSlugs = new Set(slugRows.map((row) => row.slug));
-
-    const items: {
-      index: number;
-      slug: string | null;
-      title: string | null;
-      sourceUrl: string | null;
-      status: "created" | "updated" | "skipped" | "invalid";
-      id?: number | string;
-      error?: string;
-      warnings?: string[];
-    }[] = [];
-    let created = 0;
-    let updated = 0;
-    let skipped = 0;
-    let invalid = 0;
-
-    for (const [index, rawItem] of rawItems.entries()) {
-      const raw =
-        rawItem && typeof rawItem === "object" && !Array.isArray(rawItem)
-          ? (rawItem as Record<string, unknown>)
-          : {};
-      const rawTitle = typeof raw.title === "string" ? raw.title.trim() : null;
-      const rawSlug = typeof raw.slug === "string" ? raw.slug.trim() : null;
-      const sourceUrl = typeof raw.sourceUrl === "string" ? raw.sourceUrl : null;
-
-      const parsed = CreateAdventureBody.safeParse(raw);
-      if (!parsed.success) {
-        invalid += 1;
-        items.push({
-          index,
-          slug: rawSlug,
-          title: rawTitle,
-          sourceUrl,
-          status: "invalid",
-          error: validationMessage(parsed.error),
-        });
-        continue;
-      }
-
-      const input = parsed.data as BulkAdventureInput;
-      const warnings: string[] = [];
-      let destinationId: number | null = input.destinationId ?? null;
-
-      if (destinationId !== null) {
-        if (!destinationById.has(destinationId)) {
-          warnings.push("That destination no longer exists; saved without one.");
-          destinationId = null;
-        }
-      } else {
-        const requestedName =
-          typeof raw.destinationName === "string"
-            ? raw.destinationName.trim()
-            : "";
-        const requestedSlug =
-          typeof raw.destinationSlug === "string"
-            ? raw.destinationSlug.trim().toLowerCase()
-            : "";
-        const matched =
-          (requestedName
-            ? destinationByName.get(requestedName.toLowerCase())
-            : undefined) ??
-          (requestedSlug ? destinationBySlug.get(requestedSlug) : undefined);
-        if (matched !== undefined) destinationId = matched;
-        else if (requestedName || requestedSlug) {
-          warnings.push(
-            `No destination matched “${requestedName || requestedSlug}”; saved without one.`,
-          );
-        }
-      }
-
-      const exists = existingSlugs.has(input.slug);
-      const values = adventureColumnValues(input, destinationId);
-
-      if (exists && onDuplicate === "skip") {
-        skipped += 1;
-        items.push({
-          index,
-          slug: input.slug,
-          title: input.title,
-          sourceUrl,
-          status: "skipped",
-          warnings: [
-            ...warnings,
-            "A tour with this slug already exists; skipped.",
-          ],
-        });
-        continue;
-      }
-
-      try {
-        if (exists) {
-          await executeSql(
-            `UPDATE adventures
-             SET destination_id = ?, slug = ?, title = ?, category = ?,
-                 duration_days = ?, duration_nights = ?, price = ?, price_usd = ?,
-                 pricing_note = ?, description = ?, tagline = ?, accommodation = ?,
-                 highlights = ?, itinerary = ?, included = ?, excluded = ?,
-                 optional_activities = ?, ideal_for = ?, hero_image_url = ?,
-                 gallery_image_urls = ?, is_featured = ?, is_published = ?,
-                 updated_at = CURRENT_TIMESTAMP
-             WHERE slug = ?`,
-            [...values, input.slug],
-          );
-          updated += 1;
-          items.push({
-            index,
-            slug: input.slug,
-            title: input.title,
-            sourceUrl,
-            status: "updated",
-            warnings,
-          });
-        } else {
-          if (input.isPublished) {
-            warnings.push(
-              "Imported as published, so it is already live on the website.",
-            );
-          }
-          const result = await executeSql(
-            `INSERT INTO adventures (${adventureColumnList})
-             VALUES (${values.map(() => "?").join(", ")})`,
-            values,
-          );
-          existingSlugs.add(input.slug);
-          created += 1;
-          items.push({
-            index,
-            slug: input.slug,
-            title: input.title,
-            sourceUrl,
-            status: "created",
-            id: result.insertId,
-            warnings,
-          });
-        }
-      } catch (error) {
-        invalid += 1;
-        const code =
-          typeof error === "object" && error !== null && "code" in error
-            ? String((error as { code: unknown }).code)
-            : "";
-        items.push({
-          index,
-          slug: input.slug,
-          title: input.title,
-          sourceUrl,
-          status: "invalid",
-          error:
-            code === "ER_DUP_ENTRY"
-              ? "Another tour already uses this slug."
-              : "The tour could not be saved.",
-        });
-      }
-    }
-
-    res.status(201).json({
-      total: rawItems.length,
-      created,
-      updated,
-      skipped,
-      invalid,
-      items,
-    });
   },
 );
 

@@ -1,10 +1,35 @@
 # Importing tours from other operators
 
 Admin → **Import tours** scans tour pages from other operators and turns them
-into LinkUps adventure drafts. You paste the addresses; the server does the
-fetching and the reading.
+into LinkUps adventure drafts. The server does the fetching and the reading.
 
-## 1. Scan the pages
+## One click: the Kenyan operators
+
+Press **Scan & import Kenyan tours** and the server works through the built-in
+catalogue of Kenyan operator pages, keeps the trips that are actually Kenyan,
+and imports every new one as a draft (existing slugs are skipped, so pressing it
+again only adds what is missing). It takes about 15 seconds and reports per
+source how many tours it found.
+
+The catalogue lives in `artifacts/api-server/src/lib/tour-scraper.ts`
+(`KENYAN_TOUR_SOURCES`):
+
+| Operator | Page |
+| --- | --- |
+| Intrepid Kenya | intrepidtravel.com/en/kenya |
+| Exodus Kenya | exodus.co.uk/destinations/africa-holidays/kenya-holidays |
+| Rhino Africa Kenya | rhinoafrica.com/en/destinations/kenya/21683 |
+| G Adventures Kenya | gadventures.com/destinations/africa/kenya-tours/ |
+| Travel Butlers Kenya | travelbutlers.com/kenya/ |
+| Gamewatchers Safaris | gametrackersafaris.com |
+| Africa Odyssey | africaodyssey.com/africa-safari |
+
+Only sites that answer our server with real HTML are listed. A few Kenyan
+operators (for example gametrackersafaris.com/safaris, kenyasafari.com and
+siyabona.com) return an empty body or 403 to non-browser requests, so they are
+deliberately not in the list: they would only ever produce failures.
+
+## Manual scan: any other page
 
 In **Pages to scan**, paste one URL per line. Both of these work:
 
@@ -19,13 +44,13 @@ Press **Scan pages**. Each scanned URL is reported with what was found, or why
 it could not be used (page returned 404, was not HTML, timed out after 15s, and
 so on).
 
-## 2. Check what came back
+## Check what came back
 
 The **Tour** table lists everything the scan produced: title, category, length
 and the page it came from. Anything missing is called out in the notes, typically
 `no price found`, `no day-by-day itinerary found` or `no inclusions found`.
 
-## 3. Import as drafts
+## Import as drafts
 
 Choose whether an existing slug should be **skipped** or **overwritten**, then
 press **Import N tours as drafts**. Every imported tour is created with
@@ -34,7 +59,7 @@ press **Import N tours as drafts**. Every imported tour is created with
 Imports are sent as one request (up to 300 tours / 2 MB per request). Larger
 catalogues should be scanned and imported in batches.
 
-## 4. Edit before publishing
+## Edit before publishing
 
 Open **Adventures**, pick a draft, and rewrite the copy in your own words, set
 your own prices and photos, then tick **Published on website**. Scraped photos

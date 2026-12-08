@@ -153,6 +153,8 @@ export interface ScrapeOptions {
   photos?: boolean;
   /** Follow tour links on a listing page (on by default). */
   discover?: boolean;
+  /** Stop after this many tours from one URL. */
+  maxTours?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -849,7 +851,7 @@ const LINK_HREF =
 const TRIP_CODE = /-\d{4,}(?:\/|$)/;
 // Site machinery that is never a tour, whatever its label says.
 const LINK_SKIP =
-  /(^|[/_-])(tag|tags|category|categories|about|contact|blog|news|faq|faqs|terms|privacy|policy|cart|checkout|booking|feedback|login|register|account|search|wishlist|feed|sitemap|gallery|reviews?|tripnotes?|trip-notes|enquir\w*|destinations?|styles?|deals?|offers?)([/_-]|$)/i;
+  /(^|[/_-])(tag|tags|category|categories|about|contact|blog|news|faq|faqs|terms|privacy|policy|cart|checkout|booking|feedback|login|register|account|search|wishlist|feed|sitemap|gallery|reviews?|tripnotes?|trip-notes|enquir\w*|destinations?|styles?|deals?|offers?|activities|inspiration)([/_-]|$)/i;
 
 function pathSegments(pathname: string): string[] {
   const segments = pathname.split("/").filter(Boolean);
@@ -1059,7 +1061,7 @@ export async function scrapeTours(
     let nested: { url: string; tour: ScrapedTour; notes: string[] }[] = [];
     if (links.length >= 2) {
       const results = await mapWithLimit<string, NestedResult>(
-        links,
+        links.slice(0, options.maxTours ?? MAX_DISCOVERED_LINKS),
         CONCURRENCY,
         async (link) => {
           const nestedPage = await probe(link);
@@ -1134,4 +1136,137 @@ export async function scrapeTours(
   await mapWithLimit(checked, 2, scanOne);
 
   return { tours, pages };
+}
+
+// ---------------------------------------------------------------------------
+// Kenyan operators
+// ---------------------------------------------------------------------------
+
+export interface TourSource {
+  name: string;
+  url: string;
+}
+
+/**
+ * Kenyan safari pages that our server can read. Each is a tours listing, so one
+ * entry yields several trips. Sites that answer 403/Cloudflare are left out on
+ * purpose - they used to fill the report with failures.
+ */
+export const KENYAN_TOUR_SOURCES: TourSource[] = [
+  { name: "Intrepid Kenya", url: "https://www.intrepidtravel.com/en/kenya" },
+  {
+    name: "Exodus Kenya",
+    url: "https://www.exodus.co.uk/destinations/africa-holidays/kenya-holidays",
+  },
+  {
+    name: "Rhino Africa Kenya",
+    url: "https://www.rhinoafrica.com/en/destinations/kenya/21683",
+  },
+  {
+    name: "G Adventures Kenya",
+    url: "https://www.gadventures.com/destinations/africa/kenya-tours/",
+  },
+  { name: "Travel Butlers Kenya", url: "https://www.travelbutlers.com/kenya/" },
+  { name: "Gamewatchers Safaris", url: "https://gametrackersafaris.com/" },
+  {
+    name: "Africa Odyssey",
+    url: "https://www.africaodyssey.com/africa-safari",
+  },
+];
+
+const KENYA_PLACES =
+  /\b(kenya|kenyan|maasai mara|masai mara|amboseli|tsavo|naivasha|nakuru|samburu|shaba|diani|watamu|mombasa|lamu|malindi|kilifi|laikipia|aberdare|aberdares|mount kenya|hell'?s gate|kisumu|nairobi|great migration|wildebeest)\b/i;
+
+/** Keeps the catalogue Kenyan: a trip that only crosses into Tanzania is skipped. */
+export function isKenyanTour(tour: ScrapedTour): boolean {
+  const haystack = [
+    tour.title,
+    tour.description,
+    tour.destinationName,
+    tour.accommodation,
+    ...tour.highlights,
+    ...tour.included,
+    ...tour.itinerary.map((day) => `${day.title} ${day.details.join(" ")}`),
+  ].join("\n");
+  return KENYA_PLACES.test(haystack);
+}
+
+export interface SourceScanResult {
+  name: string;
+  url: string;
+  ok: boolean;
+  found: number;
+  error?: string;
+}
+
+export interface KenyanScanResult {
+  tours: ScrapedTour[];
+  sources: SourceScanResult[];
+}
+
+const PER_SOURCE_LIMIT = 8;
+const MAX_TOTAL_TOURS = 120;
+const SOURCE_CONCURRENCY = 3;
+
+/**
+ * Scans the built-in Kenyan operator catalogue and returns the Kenyan tours it
+ * found, de-duplicated by source page and slug.
+ */
+export async function scrapeKenyanTourSources(
+  options: ScrapeOptions = {},
+): Promise<KenyanScanResult> {
+  const perSource = await mapWithLimit(
+    KENYAN_TOUR_SOURCES,
+    SOURCE_CONCURRENCY,
+    async (source): Promise<{ source: TourSource; tours: ScrapedTour[]; error?: string }> => {
+      try {
+        const result = await scrapeTours([source.url], {
+          ...options,
+          maxTours: PER_SOURCE_LIMIT,
+        });
+        const failure = result.pages.find((page) => !page.ok);
+        if (result.tours.length === 0) {
+          return {
+            source,
+            tours: [],
+            error: failure?.error ?? "No tours were found on that page.",
+          };
+        }
+        return { source, tours: result.tours.filter(isKenyanTour) };
+      } catch (error) {
+        return {
+          source,
+          tours: [],
+          error:
+            error instanceof Error ? error.message : "That source failed.",
+        };
+      }
+    },
+  );
+
+  const seenUrls = new Set<string>();
+  const seenSlugs = new Set<string>();
+  const tours: ScrapedTour[] = [];
+  const sources: SourceScanResult[] = [];
+
+  for (const entry of perSource) {
+    let kept = 0;
+    for (const tour of entry.tours) {
+      if (tours.length >= MAX_TOTAL_TOURS) break;
+      if (seenUrls.has(tour.sourceUrl) || seenSlugs.has(tour.slug)) continue;
+      seenUrls.add(tour.sourceUrl);
+      seenSlugs.add(tour.slug);
+      tours.push(tour);
+      kept += 1;
+    }
+    sources.push({
+      name: entry.source.name,
+      url: entry.source.url,
+      ok: kept > 0,
+      found: kept,
+      error: kept === 0 ? entry.error ?? "No Kenyan tours on that page." : undefined,
+    });
+  }
+
+  return { tours, sources };
 }

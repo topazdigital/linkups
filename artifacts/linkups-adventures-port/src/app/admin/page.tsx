@@ -164,6 +164,18 @@ type ScrapeResponse = {
   tours: unknown[]
   pages: ScrapePage[]
 }
+type KenyaSource = {
+  name: string
+  url: string
+  ok: boolean
+  found: number
+  error?: string
+}
+type KenyaImportResponse = {
+  found: number
+  sources: KenyaSource[]
+  import: ImportReport | null
+}
 type ScrapedPreview = {
   title?: string
   slug?: string
@@ -334,6 +346,8 @@ function AdminWorkspace({ adminEmail }: { adminEmail: string }) {
   const [scrapeCategory, setScrapeCategory] = useState('')
   const [scrapePages, setScrapePages] = useState<ScrapePage[]>([])
   const [scraping, setScraping] = useState(false)
+  const [kenyaResult, setKenyaResult] = useState<KenyaImportResponse | null>(null)
+  const [kenyaBusy, setKenyaBusy] = useState(false)
 
   const importPreview = useMemo(() => {
     const text = importText.trim()
@@ -843,6 +857,36 @@ function AdminWorkspace({ adminEmail }: { adminEmail: string }) {
       setFormError('That file could not be read. Choose a .json file and try again.')
     }
   }
+  async function runKenyanImport() {
+    clearMessages()
+    setImportReport(null)
+    setKenyaResult(null)
+    setScrapePages([])
+    setKenyaBusy(true)
+    try {
+      const result = await customFetch<KenyaImportResponse>('/api/admin/adventures/import-kenya', {
+        method: 'POST',
+        body: JSON.stringify({ category: scrapeCategory || undefined }),
+      })
+      setKenyaResult(result)
+      setImportReport(result.import)
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: getListAdminAdventuresQueryKey() }),
+        queryClient.invalidateQueries({ queryKey: getListPublicAdventuresQueryKey() }),
+      ])
+      const imported = result.import
+      setNotice(
+        imported
+          ? `Scanned ${result.sources.length} Kenyan operators, found ${result.found} tours: ${imported.created} imported as drafts, ${imported.skipped} already in the catalogue${imported.invalid ? `, ${imported.invalid} need attention` : ''}.`
+          : 'No Kenyan tours were found on those operator pages this time. Try the manual scan below.',
+      )
+    } catch (reason) {
+      showError(reason)
+    } finally {
+      setKenyaBusy(false)
+    }
+  }
+
   async function runScrape() {
     clearMessages()
     setImportReport(null)
@@ -1029,9 +1073,27 @@ function AdminWorkspace({ adminEmail }: { adminEmail: string }) {
         </section>}
 
         {active === 'Import tours' && <section className="admin-section">
-          <div className="admin-toolbar"><div><h3>Import tours from other operators</h3><p>Paste a tour page, or an operator's tours listing, and LinkUps fetches the details itself — then edit and publish each draft.</p></div></div>
+          <div className="admin-toolbar"><div><h3>Import tours from other operators</h3><p>Scan the Kenyan operators already set up for you, or point LinkUps at any other tour page.</p></div></div>
+          <div className="workspace-panel workspace-panel--cta">
+            <div>
+              <h3>Find Kenyan tours automatically</h3>
+              <p>Scans a built-in list of Kenyan operator catalogues — Intrepid, Exodus, Rhino Africa, G Adventures, Travel Butlers, Gamewatchers and Africa Odyssey — keeps the Kenyan trips, and imports new ones as drafts. Takes about 15 seconds.</p>
+            </div>
+            <button className="admin-primary" type="button" data-testid="button-import-kenya" disabled={kenyaBusy} onClick={() => { void runKenyanImport() }}>{kenyaBusy ? 'Scanning Kenyan operators…' : 'Scan & import Kenyan tours'}</button>
+          </div>
+          {kenyaResult && <div className="admin-table-card workspace-table-card">
+            <table className="admin-table workspace-table"><thead><tr><th>Kenyan operator</th><th>Tours found</th><th>Notes</th></tr></thead><tbody>
+              {kenyaResult.sources.map((source) => <tr key={source.url} data-testid={`row-kenya-source-${source.name.replaceAll(' ', '-')}`}><td><b>{source.name}</b><small>{source.url}</small></td><td>{source.ok ? source.found : '—'}</td><td>{source.error || 'Imported'}</td></tr>)}
+            </tbody></table>
+          </div>}
+          {importReport && <div className="admin-table-card workspace-table-card">
+            <table className="admin-table workspace-table"><thead><tr><th>Tour</th><th>Status</th><th>Notes</th></tr></thead><tbody>
+              {importReport.items.map((item) => <tr key={item.index} data-testid={`row-import-tour-${item.index}`}><td><b>{item.title || item.slug || `Tour ${item.index + 1}`}</b><small>{item.slug || 'No slug'}{item.sourceUrl ? ` · ${item.sourceUrl}` : ''}</small></td><td><span className={`status ${item.status === 'created' || item.status === 'updated' ? 'confirmed' : item.status === 'skipped' ? 'new' : 'cancelled'}`}>{readable(item.status)}</span></td><td>{item.error || (item.warnings?.length ? item.warnings.join(' ') : '—')}</td></tr>)}
+            </tbody></table>
+            <p className="empty-state" data-testid="text-import-summary">{importReport.created} created · {importReport.updated} updated · {importReport.skipped} skipped · {importReport.invalid} need attention. Drafts are waiting in the Adventure catalogue.</p>
+          </div>}
           <div className="workspace-panel">
-            <h3>How it works</h3>
+            <h3>Scan any other page</h3>
             <p>1. Paste one tour page URL, or a tours listing page — a listing is followed to every tour it links to.</p>
             <p>2. Scan the pages. Title, category, duration, price, highlights, itinerary and photos are pulled out for you, and anything missing is flagged per page.</p>
             <p>3. Import them as drafts, then open Adventures to rewrite the copy, set your own prices and photos, and publish.</p>
@@ -1065,14 +1127,8 @@ function AdminWorkspace({ adminEmail }: { adminEmail: string }) {
             </tbody></table>
             <p className="empty-state" data-testid="text-scrape-summary">{importPreview.items.length} tour{importPreview.items.length === 1 ? '' : 's'} ready to import as drafts.</p>
           </div>}
-          {importPreview.items.length > 0 && <div className="workspace-form-actions">
+          {importPreview.items.length > 0 && !kenyaResult && <div className="workspace-form-actions">
             <button className="admin-primary" type="button" data-testid="button-import-tours" disabled={importing} onClick={() => { void runImport() }}>{importing ? 'Importing…' : `Import ${importPreview.items.length} tour${importPreview.items.length === 1 ? '' : 's'} as drafts`}</button>
-          </div>}
-          {importReport && <div className="admin-table-card workspace-table-card">
-            <table className="admin-table workspace-table"><thead><tr><th>Tour</th><th>Status</th><th>Notes</th></tr></thead><tbody>
-              {importReport.items.map((item) => <tr key={item.index} data-testid={`row-import-tour-${item.index}`}><td><b>{item.title || item.slug || `Tour ${item.index + 1}`}</b><small>{item.slug || 'No slug'}{item.sourceUrl ? ` · ${item.sourceUrl}` : ''}</small></td><td><span className={`status ${item.status === 'created' || item.status === 'updated' ? 'confirmed' : item.status === 'skipped' ? 'new' : 'cancelled'}`}>{readable(item.status)}</span></td><td>{item.error || (item.warnings?.length ? item.warnings.join(' ') : '—')}</td></tr>)}
-            </tbody></table>
-            <p className="empty-state" data-testid="text-import-summary">{importReport.created} created · {importReport.updated} updated · {importReport.skipped} skipped · {importReport.invalid} need attention. Drafts are waiting in the Adventure catalogue.</p>
           </div>}
           <details className="workspace-advanced">
             <summary>Advanced: paste or load tours JSON</summary>

@@ -578,6 +578,26 @@
   gap: 8px;
 }
 
+.workspace-panel--cta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  border-color: rgb(216 97 50 / 35%);
+  background: linear-gradient(180deg, #fff8f3, var(--admin-surface));
+}
+
+.workspace-panel--cta > div {
+  min-width: 240px;
+  flex: 1 1 320px;
+}
+
+.workspace-panel--cta > button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
 .workspace-advanced {
   border: 1px solid var(--admin-line);
   border-radius: var(--admin-radius);
