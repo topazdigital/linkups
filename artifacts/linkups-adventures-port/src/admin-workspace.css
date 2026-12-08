@@ -1,0 +1,727 @@
+/* Compact, responsive admin workspace: denser cards and tables, a slimmer sidebar,
+   and layouts that fold cleanly from desktop down to a phone. */
+
+.admin-shell {
+  --admin-line: #e1ebe5;
+  --admin-line-strong: #d2e2da;
+  --admin-surface: #fff;
+  --admin-muted: #6d817b;
+  --admin-radius: 12px;
+  background:
+    radial-gradient(1200px 420px at 100% -10%, #eef5ef 0, transparent 60%),
+    #f5f8f6;
+  font-size: 14px;
+}
+
+/* ---------- Sidebar ---------- */
+
+.admin-sidebar,
+.workspace-sidebar {
+  width: 218px;
+  flex: 0 0 218px;
+  padding: 16px 11px 14px;
+  background: linear-gradient(180deg, #11453c, #0b332c 72%);
+}
+
+.workspace-logo {
+  padding: 2px 8px 14px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid rgb(255 255 255 / 10%);
+}
+
+/* The logo artwork is wider than the slimmed-down sidebar, so keep it inside. */
+.workspace-logo img {
+  width: auto;
+  max-width: 150px;
+  max-height: 150px;
+  margin: 0 auto;
+  object-fit: contain;
+}
+
+.workspace-nav {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.workspace-sidebar nav button,
+.workspace-sidebar .workspace-logout,
+.admin-sidebar nav button,
+.admin-bottom button {
+  min-height: 34px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.005em;
+  color: #cfe4dc;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.workspace-sidebar nav button svg,
+.workspace-sidebar .workspace-logout svg {
+  width: 15px;
+  height: 15px;
+  opacity: 0.9;
+}
+
+.workspace-sidebar nav button:hover,
+.workspace-sidebar .workspace-logout:hover {
+  background: rgb(255 255 255 / 9%);
+  color: #fff;
+}
+
+.workspace-sidebar nav button.active {
+  background: #ff6b12;
+  color: #fff;
+  box-shadow: 0 6px 16px rgb(255 107 18 / 26%);
+}
+
+.workspace-sidebar nav button span {
+  margin-left: auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 16%);
+  font-size: 9.5px;
+  font-weight: 800;
+}
+
+.workspace-sidebar nav button.active span {
+  background: rgb(255 255 255 / 26%);
+}
+
+.admin-bottom {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgb(255 255 255 / 12%);
+}
+
+.workspace-sidebar .workspace-logout {
+  color: #b9d2c9;
+}
+
+/* ---------- Header ---------- */
+
+.workspace-header,
+.admin-header {
+  min-height: 58px;
+  padding: 8px clamp(14px, 2.4vw, 26px);
+  gap: 12px;
+  border-bottom: 1px solid var(--admin-line);
+  background: rgb(255 255 255 / 92%);
+  backdrop-filter: blur(14px);
+}
+
+.workspace-header-kicker {
+  margin: 0 0 2px;
+  font-size: 9px;
+  letter-spacing: 0.12em;
+}
+
+.workspace-header h1 {
+  font-size: 19px;
+  line-height: 1.15;
+}
+
+.workspace-header-actions {
+  gap: 10px;
+}
+
+.admin-search {
+  width: clamp(150px, 20vw, 250px);
+  height: 34px;
+  padding: 6px 12px;
+  border: 1px solid var(--admin-line-strong);
+  border-radius: 999px;
+  background: #f6f9f7;
+  color: var(--admin-ink, #123e38);
+  font: 12px var(--font-body);
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.admin-search:focus {
+  border-color: var(--orange);
+  background: #fff;
+  outline: 2px solid rgb(216 97 50 / 18%);
+}
+
+.workspace-user-mark {
+  width: 30px;
+  height: 30px;
+  font-size: 12px;
+}
+
+.workspace-user b {
+  font-size: 11px;
+  max-width: 160px;
+}
+
+.workspace-user small {
+  margin-top: 1px;
+  font-size: 9.5px;
+}
+
+/* ---------- Page frame ---------- */
+
+.admin-page {
+  max-width: 1280px;
+  padding: 18px clamp(14px, 2.4vw, 26px) 36px;
+}
+
+.workspace-title {
+  align-items: flex-end;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.workspace-title h2 {
+  margin: 3px 0 0;
+  font-size: clamp(26px, 2.6vw, 34px);
+  line-height: 1;
+}
+
+.workspace-title .workspace-eyebrow {
+  font-size: 9.5px;
+  letter-spacing: 0.12em;
+}
+
+.workspace-title .admin-secondary,
+.admin-toolbar .admin-primary,
+.admin-toolbar .admin-secondary {
+  min-height: 32px;
+  padding: 7px 11px;
+}
+
+/* ---------- Buttons ---------- */
+
+.admin-primary,
+.admin-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 8px 13px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  font: 800 12px var(--font-body);
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease,
+    box-shadow 120ms ease, color 120ms ease;
+}
+
+.admin-primary {
+  background: var(--orange);
+  color: #fff;
+  box-shadow: 0 5px 14px rgb(216 97 50 / 22%);
+}
+
+.admin-primary:hover:not(:disabled) {
+  background: #c9561f;
+}
+
+.admin-secondary {
+  background: #fff;
+  border-color: var(--admin-line-strong);
+  color: var(--green);
+}
+
+.admin-secondary:hover:not(:disabled) {
+  border-color: var(--orange);
+  color: var(--orange);
+}
+
+.admin-primary:disabled,
+.admin-secondary:disabled {
+  box-shadow: none;
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.admin-primary svg,
+.admin-secondary svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* ---------- Notices ---------- */
+
+.workspace-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.workspace-notice.wide {
+  grid-column: 1 / -1;
+}
+
+.workspace-notice .admin-secondary {
+  min-height: 26px;
+  margin-left: auto;
+  padding: 4px 9px;
+  font-size: 10.5px;
+}
+
+/* ---------- Overview ---------- */
+
+.admin-section {
+  gap: 12px;
+}
+
+.admin-toolbar {
+  margin-bottom: 0;
+  gap: 10px;
+}
+
+.admin-toolbar h3 {
+  font-size: 15px;
+}
+
+.admin-toolbar p {
+  font-size: 11px;
+}
+
+/* The KPI row had no grid rule, so the cards stacked full-width. */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.workspace-kpis {
+  gap: 10px;
+  margin: 0 0 12px;
+}
+
+.workspace-kpis .stat-card {
+  position: relative;
+  overflow: hidden;
+  padding: 13px 15px 12px;
+  border: 1px solid var(--admin-line);
+  border-radius: var(--admin-radius);
+  background: var(--admin-surface);
+  box-shadow: 0 4px 14px rgb(18 62 56 / 4%);
+}
+
+.workspace-kpis .stat-card::before {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: linear-gradient(180deg, var(--orange), #f0a375);
+  content: '';
+}
+
+.workspace-kpis .stat-card p {
+  margin: 0 0 6px;
+  color: var(--admin-muted);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.workspace-kpis .stat-card strong {
+  display: block;
+  color: var(--green);
+  font-size: clamp(24px, 2.4vw, 30px);
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.workspace-kpis .stat-card small {
+  display: block;
+  margin-top: 5px;
+  color: var(--admin-muted);
+  font-size: 10px;
+}
+
+.admin-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.panel,
+.workspace-panel {
+  padding: 14px 16px;
+  border: 1px solid var(--admin-line);
+  border-radius: var(--admin-radius);
+  background: var(--admin-surface);
+  box-shadow: none;
+}
+
+.panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 8px;
+}
+
+.panel-head h3 {
+  margin: 0;
+  color: var(--green);
+  font-size: 14.5px;
+}
+
+.panel-head p {
+  margin: 2px 0 0;
+  color: var(--admin-muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.workspace-panel > h3 {
+  font-size: 14.5px;
+}
+
+.workspace-panel > p {
+  margin: 4px 0;
+  font-size: 11.5px;
+}
+
+.workspace-panel code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: #eef4f0;
+  color: #0f4a3e;
+  font: 11px ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.admin-list-row {
+  gap: 10px;
+  padding: 9px 0;
+}
+
+.admin-list-row b {
+  font-size: 12.5px;
+}
+
+.admin-list-row small {
+  margin-top: 2px;
+  color: var(--admin-muted);
+  font-size: 10.5px;
+}
+
+.status {
+  display: inline-flex;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: capitalize;
+  white-space: nowrap;
+}
+
+/* ---------- Tables ---------- */
+
+.admin-table-card {
+  border: 1px solid var(--admin-line);
+  border-radius: var(--admin-radius);
+  background: var(--admin-surface);
+}
+
+.admin-table {
+  min-width: 640px;
+}
+
+.admin-table th,
+.admin-table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid #eef3f0;
+  font-size: 12px;
+  vertical-align: top;
+}
+
+.admin-table th {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  background: #f6faf8;
+  color: var(--admin-muted);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+}
+
+.admin-table tbody tr:hover td {
+  background: #fbfdfc;
+}
+
+.admin-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.admin-table td small {
+  margin-top: 2px;
+  color: var(--admin-muted);
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+.admin-table select,
+.admin-table .workspace-input {
+  min-height: 30px;
+  padding: 4px 7px;
+  font-size: 11.5px;
+}
+
+.admin-table td details summary {
+  color: #2b6154;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.admin-table-card .empty-state,
+.admin-section > .empty-state {
+  padding: 12px 14px;
+  border: 0;
+  border-top: 1px solid #eef3f0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 11.5px;
+}
+
+.workspace-empty {
+  padding: 16px;
+  font-size: 11.5px;
+}
+
+/* ---------- Forms ---------- */
+
+.workspace-form {
+  gap: 11px 12px;
+  padding: 16px;
+  border: 1px solid var(--admin-line);
+  border-radius: var(--admin-radius);
+  background: var(--admin-surface);
+}
+
+.workspace-form h3 {
+  color: var(--green);
+  font-size: 15px;
+}
+
+.workspace-field {
+  gap: 4px;
+  font-size: 10.5px;
+  letter-spacing: 0.01em;
+}
+
+.workspace-field small {
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.workspace-input,
+.workspace-textarea {
+  min-height: 34px;
+  padding: 7px 10px;
+  border: 1px solid var(--admin-line-strong);
+  border-radius: 8px;
+  font-size: 12.5px;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.workspace-textarea {
+  min-height: 74px;
+  line-height: 1.5;
+}
+
+.workspace-input:focus,
+.workspace-textarea:focus {
+  border-color: var(--orange);
+  outline: 2px solid rgb(216 97 50 / 18%);
+}
+
+.workspace-field input[type='file'] {
+  padding: 4px 6px;
+  border: 1px solid var(--admin-line-strong);
+  border-radius: 8px;
+  background: #f7faf8;
+  color: var(--admin-muted);
+  font-size: 11px;
+}
+
+.workspace-field input[type='file']::file-selector-button {
+  margin-right: 8px;
+  padding: 5px 9px;
+  border: 1px solid var(--admin-line-strong);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--green);
+  font: 800 11px var(--font-body);
+  cursor: pointer;
+}
+
+.workspace-check {
+  min-height: 28px;
+  font-size: 11.5px;
+}
+
+.workspace-check input {
+  width: 15px;
+  height: 15px;
+}
+
+.workspace-form-actions {
+  gap: 8px;
+}
+
+/* ---------- Dialogs ---------- */
+
+.workspace-modal {
+  width: min(880px, 100%);
+  border-radius: 14px;
+}
+
+.workspace-modal-head {
+  padding: 13px 18px 10px;
+}
+
+.workspace-modal-head h3 {
+  font-size: 18px;
+}
+
+.workspace-dialog-form {
+  gap: 9px 12px;
+  padding: 12px 18px 0;
+}
+
+.workspace-dialog-form .workspace-form-actions button {
+  min-height: 36px;
+}
+
+/* ---------- Fold points ---------- */
+
+@media (max-width: 1080px) {
+  .admin-sidebar,
+  .workspace-sidebar {
+    width: 200px;
+    flex-basis: 200px;
+  }
+
+  .stat-grid,
+  .workspace-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 860px) {
+  .admin-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .workspace-user b {
+    max-width: 120px;
+  }
+}
+
+@media (max-width: 800px) {
+  .admin-sidebar,
+  .workspace-sidebar {
+    width: min(268px, 84vw);
+    flex-basis: auto;
+    padding: 16px 12px;
+  }
+
+  .workspace-header,
+  .admin-header {
+    min-height: 54px;
+  }
+
+  .admin-page {
+    padding: 14px 14px 30px;
+  }
+
+  .workspace-title {
+    align-items: center;
+  }
+
+  .workspace-title h2 {
+    font-size: 28px;
+  }
+}
+
+@media (max-width: 680px) {
+  /* The title row stacks on phones; keep it left-aligned instead of centred. */
+  .workspace-title {
+    align-items: flex-start;
+    justify-content: flex-start;
+  }
+
+  .workspace-title .admin-secondary {
+    align-self: flex-start;
+  }
+
+  .admin-table,
+  .workspace-table {
+    min-width: 0;
+  }
+
+  .workspace-kpis .stat-card {
+    padding: 11px 12px;
+  }
+
+  .workspace-kpis .stat-card::before {
+    width: 2px;
+  }
+
+  .workspace-notice {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .workspace-notice .admin-secondary {
+    margin-left: 0;
+  }
+
+  .admin-primary,
+  .admin-secondary {
+    min-height: 36px;
+  }
+}
+
+@media (max-width: 480px) {
+  .workspace-header h1 {
+    font-size: 17px;
+  }
+
+  .workspace-title h2 {
+    font-size: 25px;
+  }
+
+  .stat-grid,
+  .workspace-kpis {
+    gap: 8px;
+  }
+
+  .workspace-kpis .stat-card {
+    padding: 10px;
+  }
+
+  .workspace-kpis .stat-card strong {
+    font-size: 21px;
+  }
+
+  .workspace-kpis .stat-card p {
+    font-size: 9px;
+    letter-spacing: 0.05em;
+  }
+
+  .panel,
+  .workspace-panel,
+  .workspace-form {
+    padding: 12px;
+  }
+}

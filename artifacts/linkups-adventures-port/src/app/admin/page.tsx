@@ -41,6 +41,7 @@ import {
   useUpdateDestination,
   useUpdateEvent,
   useUpdateEnquiry,
+  customFetch,
 } from '@workspace/api-client-react'
 import type { AdminUser, Adventure, BlogPost, BlogPostInput, Booking, Destination, Enquiry, Event as ScheduledEvent, EventInput, SiteContent, SiteContentInput } from '@workspace/api-client-react'
 import { Logo } from '@/components/site-shell'
@@ -52,6 +53,7 @@ import { getSiteImageSlots } from '@/lib/site-image-catalog'
 import {
   CalendarCheck,
   CalendarDays,
+  Download,
   FileText,
   LayoutDashboard,
   LogOut,
@@ -65,7 +67,7 @@ import {
   X,
 } from 'lucide-react'
 
-type Section = 'Overview' | 'Bookings' | 'Enquiries' | 'Adventures' | 'Events' | 'Users' | 'Destinations' | 'Blog' | 'Website content'
+type Section = 'Overview' | 'Bookings' | 'Enquiries' | 'Adventures' | 'Import tours' | 'Events' | 'Users' | 'Destinations' | 'Blog' | 'Website content'
 type AdventureForm = {
   slug: string
   title: string
@@ -131,12 +133,32 @@ type ContentForm = {
   isPublished: boolean
 }
 type OpenForm = 'adventure' | 'destination' | 'event' | 'blog' | 'content' | null
+type ImportMode = 'skip' | 'update'
+type ImportItemResult = {
+  index: number
+  slug: string | null
+  title: string | null
+  sourceUrl: string | null
+  status: 'created' | 'updated' | 'skipped' | 'invalid'
+  id?: number | string
+  error?: string
+  warnings?: string[]
+}
+type ImportReport = {
+  total: number
+  created: number
+  updated: number
+  skipped: number
+  invalid: number
+  items: ImportItemResult[]
+}
 
 const sections: { name: Section; icon: typeof LayoutDashboard }[] = [
   { name: 'Overview', icon: LayoutDashboard },
   { name: 'Bookings', icon: CalendarCheck },
   { name: 'Enquiries', icon: Mail },
   { name: 'Adventures', icon: Map },
+  { name: 'Import tours', icon: Download },
   { name: 'Events', icon: CalendarDays },
   { name: 'Users', icon: Users },
   { name: 'Destinations', icon: Map },
@@ -284,6 +306,33 @@ function AdminWorkspace({ adminEmail }: { adminEmail: string }) {
   const [blogForm, setBlogForm] = useState<BlogForm>(blankBlog)
   const [contentForm, setContentForm] = useState<ContentForm>(blankContent)
   const [editingPage, setEditingPage] = useState('')
+  const [importText, setImportText] = useState('')
+  const [importMode, setImportMode] = useState<ImportMode>('skip')
+  const [importReport, setImportReport] = useState<ImportReport | null>(null)
+  const [importing, setImporting] = useState(false)
+
+  const importPreview = useMemo(() => {
+    const text = importText.trim()
+    if (!text) return { items: [] as unknown[], error: '' }
+    try {
+      const parsed: unknown = JSON.parse(text)
+      const envelope = parsed as { items?: unknown } | null
+      const items = Array.isArray(parsed)
+        ? parsed
+        : Array.isArray(envelope?.items)
+          ? envelope.items
+          : null
+      if (!items) {
+        return { items: [] as unknown[], error: 'Expected a JSON array of tours, or an object with an "items" array.' }
+      }
+      return { items, error: '' }
+    } catch (reason) {
+      return {
+        items: [] as unknown[],
+        error: `That is not valid JSON: ${reason instanceof Error ? reason.message : 'unknown error'}`,
+      }
+    }
+  }, [importText])
 
   function trackImageUpload(isUploading: boolean) {
     setPendingImageUploads((count) => Math.max(0, count + (isUploading ? 1 : -1)))
@@ -760,6 +809,48 @@ function AdminWorkspace({ adminEmail }: { adminEmail: string }) {
     } catch (reason) { showError(reason) }
   }
 
+  async function loadImportFile(file: File | null) {
+    clearMessages()
+    setImportReport(null)
+    if (!file) return
+    try {
+      setImportText(await file.text())
+    } catch {
+      setFormError('That file could not be read. Choose a .json file and try again.')
+    }
+  }
+  async function runImport() {
+    clearMessages()
+    setImportReport(null)
+    if (importPreview.error) {
+      setFormError(importPreview.error)
+      return
+    }
+    if (importPreview.items.length === 0) {
+      setFormError('Paste or load at least one tour to import.')
+      return
+    }
+    setImporting(true)
+    try {
+      const report = await customFetch<ImportReport>('/api/admin/adventures/bulk', {
+        method: 'POST',
+        body: JSON.stringify({ items: importPreview.items, onDuplicate: importMode }),
+      })
+      setImportReport(report)
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: getListAdminAdventuresQueryKey() }),
+        queryClient.invalidateQueries({ queryKey: getListPublicAdventuresQueryKey() }),
+      ])
+      setNotice(
+        `Import finished: ${report.created} created, ${report.updated} updated, ${report.skipped} skipped, ${report.invalid} needing attention.`,
+      )
+    } catch (reason) {
+      showError(reason)
+    } finally {
+      setImporting(false)
+    }
+  }
+
   const isSavingAdventure = createAdventure.isPending || updateAdventure.isPending
   const isSavingBlogPost = createBlogPost.isPending || updateBlogPost.isPending
   const isSavingEvent = createEvent.isPending || updateEvent.isPending
@@ -880,6 +971,34 @@ function AdminWorkspace({ adminEmail }: { adminEmail: string }) {
                 <div className="workspace-form-actions wide"><button className="admin-primary" data-testid="button-adventure-save" type="submit" disabled={isSavingAdventure || pendingImageUploads > 0}>{isSavingAdventure ? 'Saving…' : editingAdventure === null ? 'Create adventure' : 'Save adventure'}</button><button className="admin-secondary" data-testid="button-adventure-cancel" type="button" onClick={closeForm}>Cancel</button></div>
               </form>
             </section>
+          </div>}
+        </section>}
+
+        {active === 'Import tours' && <section className="admin-section">
+          <div className="admin-toolbar"><div><h3>Import tours in bulk</h3><p>Scrape tours from another operator, paste them here, then edit and publish each one from the Adventure catalogue.</p></div></div>
+          <div className="workspace-panel">
+            <h3>How it works</h3>
+            <p>1. Run <code>node scripts/scrape-tours.mjs &lt;tour page URLs&gt;</code> to build <code>tours-import.json</code>.</p>
+            <p>2. Load or paste that JSON below. The scraper marks each tour as a draft, so nothing shows on the website until you publish it. Up to 300 tours (2 MB) per import.</p>
+            <p>3. Open Adventures, rewrite the copy, set your own prices and photos, then publish.</p>
+          </div>
+          <div className="workspace-form">
+            <label className="workspace-field wide">Tours JSON
+              <textarea className="workspace-textarea" data-testid="input-import-json" rows={8} value={importText} onChange={(event) => { setImportText(event.target.value); setImportReport(null) }} placeholder={'[\n  {\n    "title": "3-Day Maasai Mara Safari",\n    "slug": "3-day-maasai-mara-safari",\n    "category": "Safari",\n    "durationDays": 3,\n    "durationNights": 2,\n    "price": 0,\n    "isPublished": false\n  }\n]'} />
+            </label>
+            <label className="workspace-field">Load a JSON file<input className="workspace-input" data-testid="input-import-file" type="file" accept=".json,application/json" onChange={(event) => { void loadImportFile(event.target.files?.[0] ?? null) }} /><small>Choose the tours-import.json file the scraper wrote.</small></label>
+            <label className="workspace-field">When a slug already exists<select className="workspace-input" data-testid="select-import-duplicates" value={importMode} onChange={(event) => setImportMode(event.target.value as ImportMode)}><option value="skip">Skip that tour</option><option value="update">Overwrite the existing tour</option></select></label>
+            <div className="workspace-form-actions wide">
+              <button className="admin-primary" type="button" data-testid="button-import-tours" disabled={importing || importPreview.items.length === 0} onClick={() => { void runImport() }}>{importing ? 'Importing…' : `Import ${importPreview.items.length || ''} tour${importPreview.items.length === 1 ? '' : 's'}`}</button>
+              {importText && <button className="admin-secondary" type="button" data-testid="button-import-clear" onClick={() => { setImportText(''); setImportReport(null); clearMessages() }}>Clear</button>}
+            </div>
+            {importPreview.error && <p className="error-box workspace-notice wide" role="alert" data-testid="error-import-json">{importPreview.error}</p>}
+          </div>
+          {importReport && <div className="admin-table-card workspace-table-card">
+            <table className="admin-table workspace-table"><thead><tr><th>Tour</th><th>Status</th><th>Notes</th></tr></thead><tbody>
+              {importReport.items.map((item) => <tr key={item.index} data-testid={`row-import-tour-${item.index}`}><td><b>{item.title || item.slug || `Tour ${item.index + 1}`}</b><small>{item.slug || 'No slug'}{item.sourceUrl ? ` · ${item.sourceUrl}` : ''}</small></td><td><span className={`status ${item.status === 'created' || item.status === 'updated' ? 'confirmed' : item.status === 'skipped' ? 'new' : 'cancelled'}`}>{readable(item.status)}</span></td><td>{item.error || (item.warnings?.length ? item.warnings.join(' ') : '—')}</td></tr>)}
+            </tbody></table>
+            <p className="empty-state" data-testid="text-import-summary">{importReport.created} created · {importReport.updated} updated · {importReport.skipped} skipped · {importReport.invalid} need attention. Drafts are waiting in the Adventure catalogue.</p>
           </div>}
         </section>}
 

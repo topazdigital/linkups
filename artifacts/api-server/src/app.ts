@@ -31,6 +31,9 @@ app.use(
     },
   }),
 );
+// A bulk tour import carries many listings in one request, so that route gets
+// a larger body limit. It must be registered before the global parser.
+app.use("/api/admin/adventures/bulk", express.json({ limit: "2mb" }));
 app.use(express.json({ limit: "32kb" }));
 app.use(express.urlencoded({ extended: true, limit: "32kb" }));
 app.use(cookieParser());
@@ -108,6 +111,26 @@ app.use(
   ) => {
     if (res.headersSent) {
       next(error);
+      return;
+    }
+
+    // Body parsers reject oversized or malformed payloads before a route runs;
+    // surface those as client errors instead of a generic 500.
+    const parserErrorType =
+      typeof error === "object" && error !== null && "type" in error
+        ? String((error as { type?: unknown }).type)
+        : "";
+    if (parserErrorType === "entity.too.large") {
+      req.log.info({ err: error }, "Request body rejected as too large");
+      res.status(413).json({
+        error:
+          "That request body is too large. Split it into smaller requests — a bulk tour import accepts up to 300 tours (2 MB) at a time.",
+      });
+      return;
+    }
+    if (parserErrorType === "entity.parse.failed") {
+      req.log.info({ err: error }, "Request body rejected as malformed JSON");
+      res.status(400).json({ error: "That request body is not valid JSON." });
       return;
     }
 
